@@ -5,11 +5,12 @@ browser and still has to run Gmail, YouTube, Facebook and itch.io.
 
 ## Build and run
 
-The WebKit sources are expected in `../webkit` (`WEBKIT_SRC` to change it). The patches were
-made against WebKit commit `a20547095caa` (2026-12-07).
+WebKit is a submodule in `webkit/`, pinned to commit `a20547095caa` (2026-12-07), and our
+changes to it are kept as patches in `patches/` (`WEBKIT_SRC` uses other sources instead).
 
 ```sh
-(cd ../webkit && git apply ../pacwebkit/patches/*.patch)
+git submodule update --init --depth 1   # fetch WebKit (large)
+./apply-patches.sh                      # build.sh also does this on untouched sources
 ./build.sh 4-games                      # a clean build takes about 50 minutes
 ./pacweb.sh https://www.youtube.com/    # builds a copy of pacweb against it and runs it
 ./run.sh 4-games https://example.org/   # or WebKit's MiniBrowser
@@ -58,7 +59,20 @@ Environment variables, with the defaults the scripts set. Figures are from one m
 | `0001` | build with video disabled (stages 1 and 2) |
 | `0002` | MiniBrowser cache model |
 | `0003` | JIT by available memory |
-| `0004` | memory report, size guard, video player release, video fixes |
+| `0004` | video fixes: decoder threads, no draining |
+| `0005` | release of off-screen video players |
+| `0006` | memory report and size guard (needs `0005`) |
+
+After changing WebKit, write the change back to its patch, naming the files it covers:
+
+```sh
+git -C webkit diff Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp \
+    > patches/0003-jit-by-available-memory.patch
+./apply-patches.sh      # "already applied" means patches/ and webkit/ agree
+```
+
+The submodule always shows as modified in `git status`: that is the applied patches. Do not
+commit inside it.
 
 ## Measuring
 

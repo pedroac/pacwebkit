@@ -1,0 +1,238 @@
+diff --git a/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.h b/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.h
+index 289315c6c4da..008cf4c1c2e6 100644
+--- a/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.h
++++ b/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.h
+@@ -144,7 +144,7 @@ public:
+     void prepareToPlay() final;
+     void play() override;
+     void pause() override;
+-    bool paused() const final;
++    bool paused() const override;
+     bool ended() const final;
+     Ref<MediaTimePromise> seekToTarget(const SeekTarget&) override;
+     void setRate(float) override;
+@@ -159,7 +159,7 @@ public:
+     MediaPlayer::NetworkState networkState() const final;
+     MediaPlayer::ReadyState readyState() const final;
+     void setPageIsVisible(bool visible) final { m_pageIsVisible = visible; }
+-    void setViewportVisibility(ViewportVisibility) final;
++    void setViewportVisibility(ViewportVisibility) override;
+     void setPresentationSize(const IntSize&) final;
+     MediaTime duration() const override;
+     MediaTime currentTime() const override;
+@@ -437,6 +437,18 @@ protected:
+     // Reflects whether the pipeline was suspended due to the HTMLMediaElement being both muted and invisible in the viewport.
+     bool isSuspended() const { return m_isSuspended; };
+ 
++    // pacwebkit: undoes what tearDown(false) leaves behind, so the same player can build a new pipeline.
++    void prepareForPipelineRebuild()
++    {
++        if (m_isPlayerShuttingDown.load()) {
++            m_sinkTaskQueue.finishAborting();
++            m_isPlayerShuttingDown.store(false);
++        }
++        m_isSuspended = false;
++        m_stateToResume = GST_STATE_VOID_PENDING;
++        m_isPipelinePlaying = false;
++    }
++
+     GRefPtr<GstElement> m_audioSink;
+     // If m_videoSink is changed, change also the videoSink reference in m_videoSinkStatsDataMutex.
+     // This is important to prevent access to a stale or cleared m_videoSink from a non-main thread
+diff --git a/Source/WebCore/platform/graphics/gstreamer/mse/MediaPlayerPrivateGStreamerMSE.cpp b/Source/WebCore/platform/graphics/gstreamer/mse/MediaPlayerPrivateGStreamerMSE.cpp
+index a58c86579452..beee9b3d28ce 100644
+--- a/Source/WebCore/platform/graphics/gstreamer/mse/MediaPlayerPrivateGStreamerMSE.cpp
++++ b/Source/WebCore/platform/graphics/gstreamer/mse/MediaPlayerPrivateGStreamerMSE.cpp
+@@ -68,6 +68,9 @@ static ASCIILiteral dumpReadyState(WebCore::MediaPlayer::ReadyState readyState)
+ GST_DEBUG_CATEGORY_STATIC(webkit_mse_player_debug);
+ #define GST_CAT_DEFAULT webkit_mse_player_debug
+ 
++extern "C" unsigned pacReleasedPlayers();
++extern "C" unsigned pacRebuiltPlayers();
++
+ namespace WebCore {
+ 
+ class MediaPlayerFactoryGStreamerMSE final : public MediaPlayerFactory {
+@@ -103,8 +106,29 @@ void MediaPlayerPrivateGStreamerMSE::registerMediaEngine(MediaEngineRegistrar re
+     registrar(makeUnique<MediaPlayerFactoryGStreamerMSE>());
+ }
+ 
++// pacwebkit: how many pipelines were given up and built again, for the memory report.
++static std::atomic<unsigned> s_pacReleasedPlayers;
++static std::atomic<unsigned> s_pacRebuiltPlayers;
++
++} // namespace WebCore
++
++extern "C" unsigned pacReleasedPlayers() { return WebCore::s_pacReleasedPlayers.load(); }
++extern "C" unsigned pacRebuiltPlayers() { return WebCore::s_pacRebuiltPlayers.load(); }
++
++namespace WebCore {
++
++static Seconds pacReleaseDelay()
++{
++    static const double seconds = [] {
++        const char* value = g_getenv("PAC_RELEASE_VIDEO_AFTER");
++        return value ? g_ascii_strtod(value, nullptr) : 0;
++    }();
++    return Seconds(seconds);
++}
++
+ MediaPlayerPrivateGStreamerMSE::MediaPlayerPrivateGStreamerMSE(MediaPlayer& player)
+     : MediaPlayerPrivateGStreamer(player)
++    , m_releaseTimer(RunLoop::mainSingleton(), "MediaPlayerPrivateGStreamerMSE::ReleaseTimer"_s, this, &MediaPlayerPrivateGStreamerMSE::releaseOffscreenPipeline)
+ {
+     GST_TRACE("creating the player (%p)", this);
+ }
+@@ -159,6 +183,13 @@ void MediaPlayerPrivateGStreamerMSE::load(const URL& url, const LoadOptions&, Me
+ void MediaPlayerPrivateGStreamerMSE::play()
+ {
+     GST_INFO_OBJECT(pipeline(), "Play requested");
++    if (m_releasedPosition && !m_isInViewport) {
++        // Muted and out of sight: remember that it should play, and wait until it is seen.
++        if (RefPtr player = m_player.get(); player && player->muted()) {
++            m_isPaused = false;
++            return;
++        }
++    }
+     if (!pipeline())
+         rebuildPipeline();
+     m_isPaused = false;
+@@ -243,9 +274,58 @@ void MediaPlayerPrivateGStreamerMSE::mirrorEnabledVideoTrackIfNeeded(const Video
+     }
+ }
+ 
++bool MediaPlayerPrivateGStreamerMSE::paused() const
++{
++    if (m_releasedPosition)
++        return m_isPaused;
++    return MediaPlayerPrivateGStreamer::paused();
++}
++
++MediaTime MediaPlayerPrivateGStreamerMSE::currentTime() const
++{
++    if (m_releasedPosition)
++        return *m_releasedPosition;
++    return MediaPlayerPrivateGStreamer::currentTime();
++}
++
++void MediaPlayerPrivateGStreamerMSE::setViewportVisibility(ViewportVisibility visibility)
++{
++    MediaPlayerPrivateGStreamer::setViewportVisibility(visibility);
++    m_isInViewport = visibility != ViewportVisibility::NotVisible;
++    if (!pacReleaseDelay())
++        return;
++
++    if (m_isInViewport) {
++        m_releaseTimer.stop();
++        if (m_releasedPosition)
++            rebuildPipeline();
++    } else if (!m_releaseTimer.isActive())
++        m_releaseTimer.startRepeating(pacReleaseDelay());
++}
++
++void MediaPlayerPrivateGStreamerMSE::releaseOffscreenPipeline()
++{
++    if (m_isInViewport || !m_pipeline) {
++        m_releaseTimer.stop();
++        return;
++    }
++
++    // Not while busy, or while it can be heard: the timer tries again.
++    RefPtr player = m_player.get();
++    if (!player || m_isSeeking || m_isWaitingForPreroll || m_didErrorOccur || (!m_isPaused && !player->muted()))
++        return;
++    if (!m_mediaSourcePrivate || !m_mediaSourcePrivate->hasAllTracks())
++        return;
++
++    m_releaseTimer.stop();
++    m_releasedPosition = currentTime();
++    tearDown(false);
++    ++s_pacReleasedPlayers;
++}
++
+ MediaTime MediaPlayerPrivateGStreamerMSE::duration() const
+ {
+-    if (!m_pipeline || m_didErrorOccur) [[unlikely]]
++    if ((!m_pipeline && !m_releasedPosition) || m_didErrorOccur) [[unlikely]]
+         return MediaTime();
+ 
+     return m_mediaTimeDuration.isValid() ? m_mediaTimeDuration : MediaTime::zeroTime();
+@@ -254,6 +334,7 @@ MediaTime MediaPlayerPrivateGStreamerMSE::duration() const
+ Ref<MediaTimePromise> MediaPlayerPrivateGStreamerMSE::seekToTarget(const SeekTarget& target)
+ {
+     m_seekPromise.emplace(PlatformMediaError::Cancelled);
++    m_releasedPosition.reset(); // This seek takes the place of the remembered position.
+     if (!m_pipeline)
+         rebuildPipeline();
+ 
+@@ -465,6 +546,10 @@ void MediaPlayerPrivateGStreamerMSE::didPreroll()
+     }
+ 
+     propagateReadyStateToPlayer();
++
++    // The ready state did not change, so nothing else would start a restored video playing again.
++    if (std::exchange(m_isRestoring, false))
++        updateStates();
+ }
+ 
+ void MediaPlayerPrivateGStreamerMSE::didEnd()
+@@ -504,6 +589,9 @@ size_t MediaPlayerPrivateGStreamerMSE::extraMemoryCost() const
+ 
+ void MediaPlayerPrivateGStreamerMSE::updateStates()
+ {
++    if (!m_pipeline)
++        return;
++
+     bool isWaitingPreroll = isPipelineWaitingPreroll();
+     bool shouldUpdatePlaybackState = false;
+     bool shouldBePlaying = (!m_isPaused && readyState() >= MediaPlayer::ReadyState::HaveFutureData && m_playbackRatePausedState != PlaybackRatePausedState::RatePaused)
+@@ -614,6 +702,7 @@ void MediaPlayerPrivateGStreamerMSE::rebuildPipeline()
+ 
+     GST_DEBUG("Re-building the pipeline");
+     m_isEndReached = false;
++    prepareForPipelineRebuild();
+ 
+     {
+         DataMutexLocker<VideoSinkStats> videoSinkStats { m_videoSinkStatsDataMutex };
+@@ -632,6 +721,12 @@ void MediaPlayerPrivateGStreamerMSE::rebuildPipeline()
+     }
+ 
+     changePipelineState(GST_STATE_PAUSED);
++
++    if (auto position = std::exchange(m_releasedPosition, std::nullopt)) {
++        ++s_pacRebuiltPlayers;
++        m_isRestoring = true;
++        doSeek(SeekTarget { *position }, m_playbackRate);
++    }
+ }
+ 
+ void MediaPlayerPrivateGStreamerMSE::getSupportedTypes(HashSet<String>& types)
+diff --git a/Source/WebCore/platform/graphics/gstreamer/mse/MediaPlayerPrivateGStreamerMSE.h b/Source/WebCore/platform/graphics/gstreamer/mse/MediaPlayerPrivateGStreamerMSE.h
+index 9471fcec49e8..b3f8eecffcba 100644
+--- a/Source/WebCore/platform/graphics/gstreamer/mse/MediaPlayerPrivateGStreamerMSE.h
++++ b/Source/WebCore/platform/graphics/gstreamer/mse/MediaPlayerPrivateGStreamerMSE.h
+@@ -56,6 +56,9 @@ public:
+ 
+     void play() override;
+     void pause() override;
++    bool paused() const final;
++    MediaTime currentTime() const final;
++    void setViewportVisibility(ViewportVisibility) final;
+     void willSeekToTarget(const MediaTime&) override;
+     Ref<MediaTimePromise> seekToTarget(const SeekTarget&) override;
+     bool doSeek(const SeekTarget&, float rate, bool isAsync = false, bool isSegment = false) override;
+@@ -139,6 +142,14 @@ private:
+     Vector<RefPtr<MediaSourceTrackGStreamer>> m_tracks;
+ 
+     bool m_isWaitingForPreroll = true;
++
++    // pacwebkit: the pipeline (with its decoders) of a video out of the viewport is given up
++    // after PAC_RELEASE_VIDEO_AFTER seconds. The media data stays in the source buffers.
++    void releaseOffscreenPipeline();
++    RunLoop::Timer m_releaseTimer;
++    std::optional<MediaTime> m_releasedPosition;
++    bool m_isInViewport { true };
++    bool m_isRestoring { false };
+     MediaPlayer::ReadyState m_mediaSourceReadyState = MediaPlayer::ReadyState::HaveNothing;
+     MediaPlayer::NetworkState m_mediaSourceNetworkState = MediaPlayer::NetworkState::Empty;
+ 

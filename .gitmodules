@@ -1,0 +1,4 @@
+[submodule "webkit"]
+	path = webkit
+	url = https://chromium.googlesource.com/external/github.com/WebKit/webkit
+	shallow = true

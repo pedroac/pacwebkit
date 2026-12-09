@@ -1,0 +1,306 @@
+diff --git a/Source/WebCore/Modules/mediasource/SourceBuffer.cpp b/Source/WebCore/Modules/mediasource/SourceBuffer.cpp
+index 10f2a9061de8..27c9e4069ce8 100644
+--- a/Source/WebCore/Modules/mediasource/SourceBuffer.cpp
++++ b/Source/WebCore/Modules/mediasource/SourceBuffer.cpp
+@@ -77,6 +77,14 @@
+ #include <wtf/TZoneMallocInlines.h>
+ #include <wtf/WeakPtr.h>
+ 
++// pacwebkit: bytes of streamed media held by all source buffers, for the memory report.
++static std::atomic<int64_t> s_pacStreamedBytes;
++
++extern "C" uint64_t pacStreamedMediaBytes()
++{
++    return std::max<int64_t>(0, s_pacStreamedBytes.load());
++}
++
+ namespace WebCore {
+ 
+ WTF_MAKE_TZONE_ALLOCATED_IMPL(SourceBuffer);
+@@ -203,6 +211,7 @@ SourceBuffer::~SourceBuffer()
+ {
+     ASSERT(isRemoved());
+     ALWAYS_LOG(LOGIDENTIFIER);
++    s_pacStreamedBytes -= static_cast<int64_t>(m_extraMemoryCost);
+     m_trackOpaqueRoot->clear();
+ }
+ 
+@@ -570,6 +579,7 @@ void SourceBuffer::removedFromMediaSource()
+     m_private->clearTrackBuffers();
+     m_private->removedFromMediaSource();
+     m_source = nullptr;
++    s_pacStreamedBytes -= static_cast<int64_t>(m_extraMemoryCost);
+     m_extraMemoryCost = 0;
+ }
+ 
+@@ -1277,6 +1287,7 @@ void SourceBuffer::reportExtraMemoryAllocated(uint64_t extraMemory)
+     if (m_pendingAppendData)
+         extraMemoryCost += m_pendingAppendData->size();
+ 
++    s_pacStreamedBytes += static_cast<int64_t>(extraMemoryCost) - static_cast<int64_t>(m_extraMemoryCost);
+     m_extraMemoryCost = extraMemoryCost;
+ 
+     if (extraMemoryCost <= m_reportedExtraMemoryCost)
+diff --git a/Source/WebCore/page/MemoryRelease.cpp b/Source/WebCore/page/MemoryRelease.cpp
+index 048542aaa8fe..8024f5959730 100644
+--- a/Source/WebCore/page/MemoryRelease.cpp
++++ b/Source/WebCore/page/MemoryRelease.cpp
+@@ -39,6 +39,13 @@
+ #include "FontCache.h"
+ #include "GarbageCollectionController.h"
+ #include "HRTFElevation.h"
++#include "HTMLCanvasElement.h"
++#include "HTMLImageElement.h"
++#if ENABLE(VIDEO)
++#include "HTMLVideoElement.h"
++#endif
++#include "NodeTraversal.h"
++#include "ShadowRoot.h"
+ #include "HTMLMediaElement.h"
+ #include "HTMLNameCache.h"
+ #include "ImmutableStyleProperties.h"
+@@ -62,12 +69,16 @@
+ #include "StyleDocumentScope.h"
+ #include "StyleSheetContentsCache.h"
+ #include "StyledElement.h"
++#if ENABLE(VIDEO)
++#include "TimeRanges.h"
++#endif
+ #include "TextBreakingPositionCache.h"
+ #include "TextPainter.h"
+ #include "WorkerGlobalScope.h"
+ #include "WorkerThread.h"
+ #include <JavaScriptCore/VM.h>
+ #include <wtf/Borrow.h>
++#include <wtf/MemoryFootprint.h>
+ #include <wtf/ResourceUsage.h>
+ #include <wtf/SystemTracing.h>
+ #include <wtf/text/MakeString.h>
+@@ -301,3 +312,144 @@ void registerMemoryReleaseNotifyCallbacks() { }
+ #endif
+ 
+ } // namespace WebCore
++
++// pacwebkit: one line about what this web process holds, printed when PAC_MEMORY_REPORT is set.
++// It counts things and sizes only, nothing about the pages themselves.
++namespace {
++
++struct PacNodeCounts {
++    size_t attached { 0 };
++    size_t rendered { 0 };
++    size_t images { 0 };
++    size_t videos { 0 };
++    size_t canvases { 0 };
++};
++
++void pacCountNodes(WebCore::Node& root, PacNodeCounts& counts)
++{
++    using namespace WebCore;
++    for (Node* node = &root; node; node = NodeTraversal::next(*node, &root)) {
++        ++counts.attached;
++        if (node->renderer())
++            ++counts.rendered;
++        if (is<HTMLImageElement>(*node))
++            ++counts.images;
++#if ENABLE(VIDEO)
++        else if (is<HTMLVideoElement>(*node))
++            ++counts.videos;
++#endif
++        else if (is<HTMLCanvasElement>(*node))
++            ++counts.canvases;
++        if (auto* element = dynamicDowncast<Element>(*node)) {
++            if (auto* shadow = element->shadowRoot())
++                pacCountNodes(*shadow, counts);
++        }
++    }
++}
++
++} // namespace
++
++#if ENABLE(MEDIA_SOURCE)
++extern "C" uint64_t pacStreamedMediaBytes(); // Modules/mediasource/SourceBuffer.cpp
++extern "C" unsigned pacReleasedPlayers(); // platform/graphics/gstreamer/mse/MediaPlayerPrivateGStreamerMSE.cpp
++extern "C" unsigned pacRebuiltPlayers();
++#endif
++
++#if ENABLE(VIDEO)
++namespace {
++
++double pacSeconds(WebCore::TimeRanges& ranges)
++{
++    double seconds = 0;
++    for (unsigned i = 0; i < ranges.length(); ++i)
++        seconds += ranges.end(i).releaseReturnValue() - ranges.start(i).releaseReturnValue();
++    return seconds;
++}
++
++} // namespace
++#endif
++
++extern "C" void pacReportMemory()
++{
++    using namespace WebCore;
++
++    PacNodeCounts counts;
++    size_t documents = 0;
++    size_t nodesAlive = 0;
++    for (auto& document : Document::allDocuments()) {
++        ++documents;
++        nodesAlive += document->referencingNodeCount();
++        pacCountNodes(document.get(), counts);
++    }
++
++    // Streamed media is fed by the page's script (a blob: address); direct media is fetched by the engine.
++    unsigned streamed = 0;
++    unsigned direct = 0;
++    unsigned neverPlayed = 0;
++    double buffered = 0;
++    double bufferedNeverPlayed = 0;
++    unsigned mediaElements = 0;
++    size_t streamData = 0;
++    unsigned released = 0;
++    unsigned rebuilt = 0;
++#if ENABLE(MEDIA_SOURCE)
++    streamData = pacStreamedMediaBytes();
++    released = pacReleasedPlayers();
++    rebuilt = pacRebuiltPlayers();
++#endif
++#if ENABLE(VIDEO)
++    mediaElements = HTMLMediaElement::allMediaElements().size();
++    for (auto& weakMedia : HTMLMediaElement::allMediaElements()) {
++        Ref media = weakMedia.get();
++        if (media->currentSrc().isEmpty())
++            continue;
++        if (media->currentSrc().protocolIsBlob())
++            ++streamed;
++        else
++            ++direct;
++        double seconds = pacSeconds(media->buffered());
++        buffered += seconds;
++        if (!pacSeconds(media->played())) {
++            ++neverPlayed;
++            bufferedNeverPlayed += seconds;
++        }
++    }
++#endif
++
++    Ref vm = commonVM();
++    JSC::JSLockHolder locker(vm);
++    auto cache = MemoryCache::singleton().getStatistics();
++
++    static int tag;
++    auto mb = [](size_t bytes) { return bytes / MB; };
++    WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++    fprintf(stderr, "[pac-memory %p] resident=%zuMB js=%zuMB js-held=%zuMB "
++        "documents=%zu nodes-alive=%zu nodes-in-page=%zu rendered=%zu img=%zu video=%zu canvas=%zu media-elements=%u "
++        "cache-images=%zuMB cache-decoded=%zuMB cache-scripts=%zuMB cache-css=%zuMB cache-fonts=%zuMB "
++        "streamed=%u direct=%u never-played=%u buffered=%.0fs buffered-never-played=%.0fs stream-data=%zuMB released-players=%u rebuilt-players=%u\n",
++        static_cast<void*>(&tag), mb(memoryFootprint()), mb(vm->heap.size()), mb(vm->heap.capacity()),
++        documents, nodesAlive, counts.attached, counts.rendered, counts.images, counts.videos, counts.canvases,
++        mediaElements,
++        mb(cache.images.size), mb(cache.images.decodedSize), mb(cache.scripts.size), mb(cache.cssStyleSheets.size), mb(cache.fonts.size),
++        streamed, direct, neverPlayed, buffered, bufferedNeverPlayed, streamData / MB, released, rebuilt);
++    WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++}
++
++// pacwebkit: a full garbage collection, empty blocks given up, free pages returned to the system.
++// Prints what JavaScript held before and after, and how long the page was stopped.
++extern "C" void pacCleanJavaScript()
++{
++    using namespace WebCore;
++
++    Ref vm = commonVM();
++    JSC::JSLockHolder locker(vm);
++    size_t used = vm->heap.size();
++    size_t held = vm->heap.capacity();
++    auto start = MonotonicTime::now();
++    vm->heap.collectNow(JSC::Sync, JSC::CollectionScope::Full);
++    WTF::releaseFastMallocFreeMemory();
++    WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++    fprintf(stderr, "[pac-cleanup] js=%zu->%zuMB js-held=%zu->%zuMB paused=%.0fms\n", used / MB, vm->heap.size() / MB,
++        held / MB, vm->heap.capacity() / MB, (MonotonicTime::now() - start).milliseconds());
++    WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++}
+diff --git a/Source/WebKit/WebProcess/glib/WebProcessGLib.cpp b/Source/WebKit/WebProcess/glib/WebProcessGLib.cpp
+index 917397644b5f..8b078572c99b 100644
+--- a/Source/WebKit/WebProcess/glib/WebProcessGLib.cpp
++++ b/Source/WebKit/WebProcess/glib/WebProcessGLib.cpp
+@@ -51,6 +51,9 @@
+ #include <WebCore/ApplicationGLib.h>
+ #include <WebCore/MemoryCache.h>
+ #include <wtf/SetForScope.h>
++#include <wtf/MemoryFootprint.h>
++#include <wtf/Threading.h>
++#include <wtf/glib/GUniquePtr.h>
+ 
+ #if USE(WPE_RENDERER)
+ #include <WebCore/PlatformDisplayLibWPE.h>
+@@ -204,8 +207,68 @@ void WebProcess::initializeVulkanIfNeeded()
+ #endif
+ }
+ 
++extern "C" void pacReportMemory(); // WebCore/page/MemoryRelease.cpp
++extern "C" void pacCleanJavaScript();
++
++// Resident plus swapped out: under a memory cap a runaway page goes to swap and stays small in RAM.
++static size_t pacMemoryUse()
++{
++    size_t use = memoryFootprint();
++    GUniqueOutPtr<char> status;
++    if (g_file_get_contents("/proc/self/status", &status.outPtr(), nullptr, nullptr)) {
++        WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++        if (const char* line = strstr(status.get(), "VmSwap:"))
++            use += g_ascii_strtoull(line + strlen("VmSwap:"), nullptr, 10) * KB;
++        WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++    }
++    return use;
++}
++
++static void startPacMemoryChecks()
++{
++    // PAC_WEB_KILL_MB: end this process when its memory passes this, before it takes the
++    // desktop down. A thread, so that a page that keeps the main loop busy does not hold it off.
++    if (const char* value = g_getenv("PAC_WEB_KILL_MB")) {
++        if (uint64_t limit = g_ascii_strtoull(value, nullptr, 10)) {
++            Thread::create("PacMemoryGuard"_s, [limit] {
++                while (pacMemoryUse() / MB <= limit)
++                    WTF::sleep(2_s);
++                g_printerr("pacwebkit: a web process passed %" G_GUINT64_FORMAT " MB and was ended\n", limit);
++                _exit(EXIT_FAILURE);
++            })->detach();
++        }
++    }
++
++    // PAC_JS_CLEANUP: clean up JavaScript memory every so many seconds, and print what it gained.
++    // Only for processes that hold enough to be worth it.
++    if (const char* value = g_getenv("PAC_JS_CLEANUP")) {
++        if (guint seconds = g_ascii_strtoull(value, nullptr, 10)) {
++            g_timeout_add_seconds(seconds, [](gpointer) -> gboolean {
++                size_t before = pacMemoryUse();
++                if (before < 500 * MB)
++                    return G_SOURCE_CONTINUE;
++                pacCleanJavaScript();
++                g_printerr("[pac-cleanup] process=%zu->%zuMB (swapped included)\n", before / MB, pacMemoryUse() / MB);
++                return G_SOURCE_CONTINUE;
++            }, nullptr);
++        }
++    }
++
++    // PAC_MEMORY_REPORT: print what the process holds every so many seconds.
++    if (const char* value = g_getenv("PAC_MEMORY_REPORT")) {
++        if (guint seconds = g_ascii_strtoull(value, nullptr, 10)) {
++            g_timeout_add_seconds(seconds, [](gpointer) -> gboolean {
++                pacReportMemory();
++                return G_SOURCE_CONTINUE;
++            }, nullptr);
++        }
++    }
++}
++
+ void WebProcess::platformInitializeWebProcess(WebProcessCreationParameters& parameters)
+ {
++    startPacMemoryChecks();
++
+     if (!parameters.applicationID.isEmpty())
+         WebCore::setApplicationID(parameters.applicationID);
+ 
