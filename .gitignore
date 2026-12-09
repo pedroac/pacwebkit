@@ -1,0 +1,7 @@
+# Generated: build trees and installed engines.
+/build/
+/install/
+# Private: browsing profile (cookies) and recordings, whose logs can hold page addresses.
+/profile/
+/results/
+__pycache__/

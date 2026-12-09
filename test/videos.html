@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>loading</title>
+<style>video { width: 180px; height: 320px; background: #888 }</style>
+<script>
+// A feed of videos that are never played. ?count=38&mode=streamed|direct|none
+// streamed: this script downloads clip.mp4 and feeds it to the player (as large sites do).
+// direct: the video element gets the address and the engine decides what to fetch.
+// To split a streamed video's cost: open (a MediaSource only), buffer (with a SourceBuffer, no
+// data), removed (data appended, then the SourceBuffer removed). &away=1 keeps all out of view.
+const params = new URLSearchParams(location.search);
+const count = Number(params.get('count') || 38);
+const mode = params.get('mode') || 'streamed';
+const streamed = ['streamed', 'open', 'buffer', 'removed'].includes(mode);
+onload = async () => {
+    const data = streamed ? await (await fetch('clip.mp4')).arrayBuffer() : null;
+    if (params.get('away')) {
+        const spacer = document.body.appendChild(document.createElement('div'));
+        spacer.style.height = '5000px';
+    }
+    for (let i = 0; i < count; i++) {
+        const video = document.createElement('video');
+        document.body.append(video);
+        if (mode === 'direct')
+            video.src = 'clip.mp4?' + i;
+        if (!streamed)
+            continue;
+        const source = new MediaSource();
+        video.src = URL.createObjectURL(source);
+        await new Promise(done => source.onsourceopen = done);
+        if (mode === 'open')
+            continue;
+        const buffer = source.addSourceBuffer('video/mp4; codecs="avc1.64001f, mp4a.40.2"');
+        if (mode === 'buffer')
+            continue;
+        await new Promise(done => { buffer.onupdateend = done; buffer.appendBuffer(data.slice(0)); });
+        if (mode === 'removed') {
+            // Wait for the player to be set up and released, then take the parsing part away.
+            await new Promise(done => setTimeout(done, 100));
+            source.removeSourceBuffer(buffer);
+        }
+    }
+    document.title = 'ready';
+};
+</script>

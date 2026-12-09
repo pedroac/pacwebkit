@@ -1,0 +1,72 @@
+diff --git a/Source/WebCore/page/Page.cpp b/Source/WebCore/page/Page.cpp
+index e8c6f5c3158e..1b9469232c7a 100644
+--- a/Source/WebCore/page/Page.cpp
++++ b/Source/WebCore/page/Page.cpp
+@@ -132,6 +132,7 @@
+ #include "LoginStatus.h"
+ #include "LowPowerModeNotifier.h"
+ #include "MediaCanStartListener.h"
++#include "MediaProducer.h"
+ #include "MediaSession.h"
+ #include "MemoryCache.h"
+ #include "ModelPlayerProvider.h"
+diff --git a/Source/WebCore/platform/MediaSamplesDecoder.cpp b/Source/WebCore/platform/MediaSamplesDecoder.cpp
+index a39b12f49f8a..6f3ff4c44a1a 100644
+--- a/Source/WebCore/platform/MediaSamplesDecoder.cpp
++++ b/Source/WebCore/platform/MediaSamplesDecoder.cpp
+@@ -24,6 +24,9 @@
+  */
+ 
+ #include "config.h"
++
++#if ENABLE(VIDEO)
++
+ #include "MediaSamplesDecoder.h"
+ 
+ #include "AV1Utilities.h"
+@@ -844,3 +847,5 @@ void MediaSamplesDecoder::emitDecodedVideo(int64_t firstSequence, int64_t endSeq
+ }
+ 
+ } // namespace WebCore
++
++#endif // ENABLE(VIDEO)
+diff --git a/Source/WebCore/platform/PacedMediaSamplesDecoder.cpp b/Source/WebCore/platform/PacedMediaSamplesDecoder.cpp
+index 01a50480eb7d..5767ac711706 100644
+--- a/Source/WebCore/platform/PacedMediaSamplesDecoder.cpp
++++ b/Source/WebCore/platform/PacedMediaSamplesDecoder.cpp
+@@ -24,6 +24,9 @@
+  */
+ 
+ #include "config.h"
++
++#if ENABLE(VIDEO)
++
+ #include "PacedMediaSamplesDecoder.h"
+ 
+ #include "TrackInfo.h"
+@@ -383,3 +386,5 @@ void PacedMediaSamplesDecoder::updateReadiness()
+ }
+ 
+ } // namespace WebCore
++
++#endif // ENABLE(VIDEO)
+diff --git a/Source/WebCore/platform/VideoDecoder.cpp b/Source/WebCore/platform/VideoDecoder.cpp
+index aad2c8f7054f..bbdd7e218cfc 100644
+--- a/Source/WebCore/platform/VideoDecoder.cpp
++++ b/Source/WebCore/platform/VideoDecoder.cpp
+@@ -24,6 +24,9 @@
+  */
+ 
+ #include "config.h"
++
++#if ENABLE(VIDEO)
++
+ #include "VideoDecoder.h"
+ 
+ #if USE(LIBWEBRTC) && PLATFORM(COCOA)
+@@ -130,3 +133,5 @@ VideoDecoder::VideoDecoder() = default;
+ VideoDecoder::~VideoDecoder() = default;
+ 
+ }
++
++#endif // ENABLE(VIDEO)

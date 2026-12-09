@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>loading</title>
+<style>
+body { margin: 0 }
+main { display: grid; grid-template-columns: repeat(3, 320px); gap: 10px }
+img, main div { width: 320px; height: 180px; background: #888 }
+</style>
+<main></main>
+<script>
+// A feed of pictures that scrolls itself: down, idle, up, idle.
+// ?images=0 keeps the boxes but loads no pictures. The title tells the phase.
+const params = new URLSearchParams(location.search);
+const count = Number(params.get('count') || 300);
+const pictures = params.get('images') !== '0';
+const main = document.querySelector('main');
+let loaded = 0;
+for (let i = 0; i < count; i++) {
+    const box = document.createElement(pictures ? 'img' : 'div');
+    if (pictures) {
+        box.loading = 'lazy';
+        box.onload = () => loaded++;
+        box.src = i + '.jpg';
+    }
+    main.append(box);
+}
+const sleep = ms => new Promise(done => setTimeout(done, ms));
+async function scroll(step) {
+    const end = step > 0 ? document.documentElement.scrollHeight - innerHeight : 0;
+    while (step > 0 ? scrollY < end - 1 : scrollY > 0) {
+        scrollBy(0, step);
+        await sleep(400);
+    }
+}
+onload = async () => {
+    await sleep(3000);
+    document.title = 'down';
+    await scroll(500);
+    document.title = 'idle-bottom ' + loaded + ' pictures loaded, view ' + innerWidth + 'x' + innerHeight;
+    await sleep(45000);
+    document.title = 'up';
+    await scroll(-500);
+    document.title = 'idle-top';
+    await sleep(45000);
+    document.title = 'done';
+};
+</script>

@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>body { font: 16px sans-serif; background: white; } #feed div { display: flex; padding: 4px; } #feed canvas { width: 80px; height: 60px; }</style>
+<pre id="out">working</pre><div id="feed"></div>
+<script>
+// Like a long feed that is scrolled and then trimmed: build many items, drop most, repeat.
+const feed = document.getElementById("feed"), kept = [];
+let round = 0;
+(function step() {
+  for (let i = 0; i < 1500; i++) {
+    const item = document.createElement("div");
+    item.textContent = "post " + round + "." + i + " " + "lorem ipsum ".repeat(1 + i % 40);
+    feed.append(item);
+    if (i % 50 === 0) kept.push({ id: i, text: item.textContent.repeat(2) });
+  }
+  feed.offsetHeight;
+  while (feed.children.length > 100) feed.firstChild.remove();
+  if (++round < 40) setTimeout(step, 30);
+  else document.getElementById("out").textContent = "done";
+})();
+</script>

@@ -1,0 +1,33 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>body { font: 22px monospace; margin: 16px; background: white; } #box div { display: flex; flex-wrap: wrap; } #box span { padding: 1px; border: 1px solid #ccc; }</style>
+<pre id="out">running</pre>
+<div id="box" style="height:0;overflow:hidden;position:relative"></div>
+<canvas id="c" width="600" height="400" style="display:none"></canvas>
+<script>
+// Times are milliseconds (lower is better). Mostly engine C++ code, not JIT code.
+function layout() {
+  const box = document.getElementById("box");
+  for (let k = 0; k < 15; k++) {
+    box.innerHTML = Array.from({length: 150}, (_, i) => "<div>" + "<span>word " + i + "</span>".repeat(12) + "</div>").join("");
+    for (let w = 300; w < 900; w += 200) { box.style.width = w + "px"; box.offsetHeight; }
+  }
+  box.innerHTML = "";
+}
+function builtins() {
+  const data = Array.from({length: 3000}, (_, i) => ({ id: i, name: "item-" + i, tags: ["a", "b"] }));
+  for (let k = 0; k < 40; k++) JSON.parse(JSON.stringify(data)).map(d => d.name.replace(/(\d+)/, "<$1>")).sort().join(",").split(/[<>]/);
+}
+function canvas() {
+  const g = document.getElementById("c").getContext("2d");
+  for (let i = 0; i < 6000; i++) {
+    g.fillStyle = `hsl(${i % 360},70%,50%)`; g.beginPath(); g.arc(i % 600, (i * 7) % 400, 20, 0, 7); g.fill(); g.fillText("text " + i, i % 500, i % 380);
+  }
+  g.getImageData(0, 0, 1, 1);
+}
+setTimeout(() => {
+  const lines = [layout, builtins, canvas].map(f => { const t = performance.now(); f(); return f.name + " " + Math.round(performance.now() - t); });
+  document.title = lines.join(" | ");
+  document.getElementById("out").textContent = lines.join("\n");
+}, 100);
+</script>

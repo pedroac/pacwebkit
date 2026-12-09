@@ -1,0 +1,17 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>pacwebkit stage 1</title>
+<style>
+  body { font: 20px sans-serif; margin: 24px; background: #fafafa; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .grid div { padding: 24px; border-radius: 12px; color: white; box-shadow: 0 4px 10px #0006; }
+  .a { background: crimson; } .b { background: linear-gradient(90deg, teal, navy); }
+  .c { background: darkorange; transform: rotate(4deg); }
+  .flex { display: flex; justify-content: space-between; margin-top: 32px; }
+</style>
+<h1>HTML and CSS: olá, 日本語, ✓</h1>
+<div class="grid"><div class="a">grid one</div><div class="b">gradient</div><div class="c">rotated</div></div>
+<div class="flex"><span>flex left</span><svg width="60" height="60"><circle cx="30" cy="30" r="28" fill="green"/></svg><span>flex right</span></div>
+<table border="1"><tr><th>table</th><td><input value="form field"> <button>button</button></td></tr></table>
+<p id="js">JavaScript is OFF</p>
+<script>document.getElementById("js").textContent = "JavaScript is ON";</script>

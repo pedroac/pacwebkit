@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>body { font: 18px monospace; margin: 16px; background: white; } video { width: 320px; margin-right: 16px; }</style>
+<div><video id="webm" muted autoplay loop src="clip.webm"></video><video id="mp4" muted autoplay loop src="clip.mp4"></video><video id="mse" muted autoplay></video></div>
+<pre id="out"></pre>
+<script>
+const mse = document.getElementById("mse");
+let mseState = "not started";
+if (!window.MediaSource) mseState = "MediaSource missing";
+else {
+  const source = new MediaSource();
+  mse.src = URL.createObjectURL(source);
+  source.addEventListener("sourceopen", async () => {
+    try {
+      const buffer = source.addSourceBuffer('video/webm; codecs="vp9"');
+      buffer.appendBuffer(await (await fetch("clip.webm")).arrayBuffer());
+      buffer.addEventListener("updateend", () => { mseState = "appended"; source.endOfStream(); mse.play(); }, { once: true });
+    } catch (e) { mseState = "FAIL " + e.message; }
+  });
+}
+let audio = "missing";
+try { audio = new AudioContext().sampleRate + " Hz"; } catch (e) { audio = "FAIL " + e.message; }
+setInterval(() => {
+  const v = id => { const e = document.getElementById(id); return `${id}: time ${e.currentTime.toFixed(1)} width ${e.videoWidth}${e.error ? " ERROR " + e.error.message : ""}`; };
+  document.getElementById("out").textContent = [v("webm"), v("mp4"), v("mse"), "MSE: " + mseState, "WebAudio: " + audio].join("\n");
+}, 500);
+</script>

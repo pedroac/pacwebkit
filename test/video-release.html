@@ -1,0 +1,95 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>loading</title>
+<style>video { display: block; width: 180px; height: 320px; margin-bottom: 2000px }</style>
+<script>
+// Checks that streamed videos still behave after being out of view long enough to have
+// their players released (PAC_RELEASE_VIDEO_AFTER). Serve next to a 10 s clip.mp4, e.g.
+//   ffmpeg -f lavfi -i testsrc2=size=720x1280:rate=30 -f lavfi -i sine -t 10 -c:v libx264 -pix_fmt yuv420p
+//     -profile:v high -level 3.1 -b:v 2M -g 60 -c:a aac -movflags +frag_keyframe+empty_moov+default_base_moof clip.mp4
+// Each title is one line of results; "done" ends the run.
+const sleep = ms => new Promise(done => setTimeout(done, ms));
+const say = async text => { document.title = text; await sleep(150); };
+let data;
+onerror = message => { document.title = 'SCRIPT ERROR ' + message; };
+onunhandledrejection = event => { document.title = 'SCRIPT ERROR ' + event.reason; };
+async function streamed(name) {
+    const video = document.createElement('video');
+    video.name = name;
+    video.muted = true;
+    document.body.append(video);
+    const source = new MediaSource();
+    video.src = URL.createObjectURL(source);
+    await new Promise(done => source.onsourceopen = done);
+    const buffer = source.addSourceBuffer('video/mp4; codecs="avc1.64001f, mp4a.40.2"');
+    video.append_ = () => new Promise(done => {
+        buffer.onupdateend = done;
+        try { buffer.appendBuffer(data.slice(0)); } catch (error) {
+            say(`append failed: ${error.name}, source ${source.readyState}, buffers ${source.sourceBuffers.length}, updating ${buffer.updating}, video error ${video.error?.code}`).then(done);
+        }
+    });
+    await video.append_();
+    try { source.duration = 10.5; } catch (error) { await say(`duration refused: ${error.message}, source ${source.readyState}, updating ${buffer.updating}`); }
+    return video;
+}
+function picture(video) {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 36, height: 64 });
+    const context = canvas.getContext('2d');
+    context.drawImage(video, 0, 0, 36, 64);
+    return context.getImageData(0, 0, 36, 64).data.some((v, i) => i % 4 < 3 && v > 40) ? 'picture' : 'BLANK';
+}
+const state = v => `${v.name}: t=${v.currentTime.toFixed(1)} ${v.paused ? 'paused' : 'playing'} ready=${v.readyState} duration=${v.duration.toFixed(0)}`;
+async function look(video, label) {
+    video.scrollIntoView();
+    await sleep(2500);
+    await say(`${label} ${state(video)} ${picture(video)}`);
+}
+async function advances(video, label) {
+    const before = video.currentTime;
+    let result = 'ok';
+    try { await video.play(); } catch (error) { result = error.name; }
+    await sleep(1500);
+    await say(`${label} ${video.name}: play ${result}, t ${before.toFixed(1)} -> ${video.currentTime.toFixed(1)} ${picture(video)}`);
+    video.pause();
+}
+onload = async () => {
+    data = await (await fetch('clip.mp4')).arrayBuffer();
+    const playing = await streamed('muted-playing');
+    const middle = await streamed('paused-at-5');
+    const fresh = await streamed('never-played');
+    const hidden = await streamed('changed-while-away');
+    playing.loop = true;
+    await playing.play();
+    await sleep(2000);
+    middle.currentTime = 5;
+    await sleep(1000);
+    await say('before ' + state(playing));
+    await say('before ' + state(middle));
+    scrollTo(0, document.documentElement.scrollHeight);
+    await sleep(8000);
+    for (const v of [playing, middle, fresh, hidden])
+        await say('away ' + state(v));
+    // While out of view: seek, play (muted) and append, as a feed's script might.
+    hidden.currentTime = 3;
+    await sleep(6000);
+    await say('away-after-seek ' + state(hidden));
+    hidden.play().catch(error => say('play rejected ' + error.name));
+    await say('appending');
+    await Promise.race([hidden.append_(), sleep(5000).then(() => say('append did not finish'))]);
+    await say('appended');
+    await sleep(6000);
+    await say('away-after-play ' + state(hidden));
+    await look(playing, 'back');
+    await look(middle, 'back');
+    await advances(middle, 'back');
+    await look(fresh, 'back');
+    await advances(fresh, 'back');
+    await look(hidden, 'back');
+    // A second round trip.
+    scrollTo(0, document.documentElement.scrollHeight);
+    await sleep(8000);
+    await look(middle, 'again');
+    await advances(middle, 'again');
+    await say('done');
+};
+</script>

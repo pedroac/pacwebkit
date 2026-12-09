@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>body { font: 18px monospace; margin: 16px; background: white; } canvas { border: 1px solid #000; }</style>
+<canvas id="c" width="320" height="240"></canvas>
+<pre id="out">script did not run</pre>
+<script>
+const lines = [];
+const gl = document.getElementById("c").getContext("webgl2", { preserveDrawingBuffer: true });
+if (!gl) lines.push("WebGL2: missing");
+else {
+  const program = gl.createProgram();
+  for (const [type, src] of [
+    [gl.VERTEX_SHADER, "#version 300 es\nout vec3 c; void main(){ vec2 p[3]=vec2[](vec2(-.8,-.8),vec2(.8,-.8),vec2(0,.8)); c=vec3(gl_VertexID==0,gl_VertexID==1,gl_VertexID==2); gl_Position=vec4(p[gl_VertexID],0,1); }"],
+    [gl.FRAGMENT_SHADER, "#version 300 es\nprecision mediump float; in vec3 c; out vec4 o; void main(){ o=vec4(c,1); }"]]) {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(program, s);
+  }
+  gl.linkProgram(program); gl.useProgram(program);
+  gl.clearColor(0.1, 0.1, 0.1, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  const info = gl.getExtension("WEBGL_debug_renderer_info");
+  lines.push("WebGL2: linked " + gl.getProgramParameter(program, gl.LINK_STATUS) + ", error " + gl.getError());
+  lines.push("renderer: " + gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+}
+lines.push("Gamepad API: " + (typeof navigator.getGamepads === "function"));
+lines.push("Pointer lock: " + (typeof document.body.requestPointerLock === "function"));
+lines.push("Fullscreen: " + (typeof document.body.requestFullscreen === "function"));
+lines.push("IndexedDB: " + !!window.indexedDB);
+document.getElementById("out").textContent = lines.join("\n");
+</script>
