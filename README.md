@@ -16,6 +16,25 @@ git submodule update --init --depth 1   # fetch WebKit (large)
 ./run.sh 4-games https://example.org/   # or WebKit's MiniBrowser
 ```
 
+## Install
+
+```sh
+make                 # the engine, for /usr/local
+sudo make install    # adds the engine and the command: pacwebkit
+sudo make uninstall
+```
+
+`PREFIX`, `BINDIR`, `ENGINEDIR` (default `$PREFIX/lib/pacwebkit`), `DESTDIR`, `STAGE` and `JOBS` can be
+set. The engine gets its own folder, so the system's
+WebKit is left alone. Its install path is compiled in, so `make` has its own build folder
+(`build/make-4-games`, another 5 GB and a full build the first time). For `~/.local`:
+`make PREFIX=$HOME/.local && make install PREFIX=$HOME/.local`.
+
+`pacwebkit` runs the pacweb that is installed (`PACWEB_BIN` names another) on this engine, so pacweb has to be installed, and its own
+limits apply: `PAC_LIMIT` below is only for `pacweb.sh`, which builds pacweb with it. pacweb runs only once per session: close an already open pacweb before starting `pacwebkit`.
+
+## Development
+
 `JOBS` sets the parallel compile jobs (default 4). On a 7.5 GB machine, 6 ran out of memory
 and took desktop services down with them.
 
@@ -34,7 +53,7 @@ that folder untouched. pacweb runs once: close it completely before changing a s
 
 ## Settings
 
-Environment variables, with the defaults the scripts set. Figures are from one machine
+Environment variables, with the defaults the scripts set (most are in `settings.sh`). Figures are from one machine
 (NVIDIA, zram swap) and are approximate.
 
 | Variable | Default | What it does |
