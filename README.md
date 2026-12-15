@@ -105,6 +105,7 @@ environment variable changes them. Sizes are in MB unless a suffix says otherwis
 | `0006` | memory report and size guard (needs `0005`) |
 | `0007` | print to PDF for WPE: `webkit_web_view_print_to_pdf_file` |
 | `0008` | paste WebP images from the clipboard |
+| `0009` | "Copy image" puts the image on the clipboard as `image/png` (WPE wrote only text) |
 
 After changing WebKit, write the change back to its patch, naming every file that patch covers
 (`grep '^diff --git' patches/NNNN-*.patch` lists them):

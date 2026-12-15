@@ -1,0 +1,33 @@
+diff --git a/Source/WebKit/UIProcess/wpe/WebPasteboardProxyWPE.cpp b/Source/WebKit/UIProcess/wpe/WebPasteboardProxyWPE.cpp
+index d6f2253d9ebb..83790734405d 100644
+--- a/Source/WebKit/UIProcess/wpe/WebPasteboardProxyWPE.cpp
++++ b/Source/WebKit/UIProcess/wpe/WebPasteboardProxyWPE.cpp
+@@ -37,6 +37,12 @@
+ #include <wtf/glib/GLibExtras.h>
+ #include <wtf/glib/GSpanExtras.h>
+ 
++#if ENABLE(WPE_PLATFORM)
++#include <WebCore/ShareableBitmap.h>
++#include <skia/core/SkImage.h>
++#include <skia/encode/SkPngEncoder.h>
++#endif
++
+ #if ENABLE(WPE_PLATFORM)
+ #include "WPEUtilities.h"
+ #include <wpe/GRefPtrWPE.h>
+@@ -134,6 +140,15 @@ void WebPasteboardProxy::writeToClipboard(const String&, SelectionData&& selecti
+         }
+         if (selectionData.hasCustomData())
+             wpe_clipboard_content_set_bytes(content.get(), PasteboardCustomData::wpeType().characters(), selectionData.customData()->createGBytes().get());
++        if (selectionData.hasImage()) {
++            // "Copy image": other applications read it as image/png.
++            if (auto image = selectionData.image()->createPlatformImage(BackingStoreCopy::CopyBackingStore)) {
++                if (sk_sp<SkData> png = SkPngEncoder::Encode(nullptr, image.get(), { })) {
++                    GRefPtr<GBytes> bytes = adoptGRef(g_bytes_new(png->data(), png->size()));
++                    wpe_clipboard_content_set_bytes(content.get(), "image/png", bytes.get());
++                }
++            }
++        }
+ 
+         auto* clipboard = wpe_display_get_clipboard(wpe_display_get_primary());
+         wpe_clipboard_set_content(clipboard, content.get());
