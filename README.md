@@ -164,7 +164,24 @@ python3 -m http.server 8767 --bind 127.0.0.1 --directory build/videos
 - On Facebook, memory grows with scrolling. Videos were the largest part that could be given
   back; JavaScript data is now the largest part.
 
+## Telemetry
+
+No telemetry was found. This is evidence, not proof.
+
+- `ENABLE_INSPECTOR_TELEMETRY` and `ENABLE_MEDIA_TELEMETRY` are off in the build.
+- A search of the WPE, libsoup and glib sources found no reporting, crash-upload or Safe
+  Browsing code. The patches add no URLs.
+- Under `strace -f -e trace=connect`, `./run.sh 4-games about:blank` made no network
+  connections in 25 seconds. Loading and using google.com contacted only Google hosts and the
+  local DNS server.
+- Not covered: periodic checks that fire rarely, request contents (TLS), the libraries the
+  engine links against, and the MiniBrowser and `pacwebkit` launchers beyond `run.sh`.
+
 ## Still open
 
-- Whether the engine sends telemetry has not been checked.
-- NVIDIA's hardware H.264 decoder fails to load, so video is decoded in software.
+- Whether video is decoded in hardware or in software has not been checked. `nvh264dec` works in
+  standalone GStreamer.
+- Green frames on NVIDIA came from a GStreamer GL dmabuf bug (the driver reports linear R8 as
+  `external_only`). The fix is in `external/gstreamer`, commit 1b6729dc0b. Whether
+  `WEBKIT_GST_DISABLE_GL_SINK` and `GST_DISABLE_UDMABUF` are still needed with it has not been
+  tested.
