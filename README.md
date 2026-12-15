@@ -58,8 +58,8 @@ built against the old WebKit keep working: the library keeps its name. A running
 and took desktop services down with them.
 
 `pacweb.sh` reads pacweb from `~/Projects/pac/pacweb` (`PACWEB` to change it) and leaves
-that folder untouched. pacweb is single-instance: a second launch only asks the running one to open
-the address, and settings are read when a process starts. Close pacweb completely (all windows) before
+that folder untouched. pacweb is single-instance: a second launch only adds tabs to the running one,
+and settings are read when a process starts. Close pacweb completely (all windows) before
 changing a setting.
 
 ## Stages
@@ -111,7 +111,7 @@ After changing WebKit, write the change back to its patch, naming every file tha
 git -C webkit diff Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp \
     > patches/0003-jit-by-available-memory.patch
 # 0005 and 0006 cover several files:
-git -C webkit diff $(grep '^diff --git' patches/0005-*.patch | sed 's|.* b/||') > patches/0005-video-player-release.patch
+git -C webkit diff --abbrev=7 $(grep '^diff --git' patches/0005-*.patch | sed 's|.* b/||') > patches/0005-video-player-release.patch   # index lines may differ by a digit: harmless
 ./apply-patches.sh      # "already applied" means patches/ and webkit/ agree
 ```
 
@@ -131,17 +131,18 @@ summary, with what the largest web process says it holds. Recordings go to `resu
 | `test/js.py` | memory and live JavaScript under different settings |
 | `test/record.py` | a running pacweb, by kind of memory |
 
-The pages in `test/` are loaded by those scripts or opened by hand:
+The pages in `test/` (`scroll.html` and `page.html` are used by the scripts above; open the others by hand, or pass them to `js.py`):
 
 | Page | Tests |
 |---|---|
 | `page.html` | HTML and CSS (stage 1) |
-| `js.html`, `bench.html` | JavaScript speed and memory |
+| `js.html` | checks of JavaScript features: modern syntax, DOM, WebAssembly |
+| `bench.html` | timings of engine work (milliseconds, lower is better) |
 | `heavy.html` | a feed with a large live set plus constant garbage, like a long social page |
 | `churn.html` | build many items, drop most, repeat |
 | `scroll.html` | a self-scrolling page of pictures |
 | `webgl.html` | WebGL2 |
-| `media.html` | WebM, MP4 and Media Source side by side |
+| `media.html` | WebM, MP4 and Media Source video side by side (needs `clip.webm` and `clip.mp4` beside it) |
 
 `test/videos.html` (the cost of videos) and `test/video-release.html` (do they still behave
 after release) are served over HTTP beside a `clip.mp4`. Make the test files with:
