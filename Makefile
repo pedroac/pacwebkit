@@ -33,7 +33,11 @@ install:
 uninstall:
 	@[ -f $(DESTDIR)$(PREFIX)/share/pacwebkit-files ] || { echo "Not installed in $(PREFIX)" >&2; exit 1; }
 	cd $(DESTDIR)$(PREFIX) && while IFS= read -r f; do rm -f -- "$$f"; done < share/pacwebkit-files
+	# Then the folders that were left empty (never PREFIX itself, and never a folder that still holds something).
+	cd $(DESTDIR)$(PREFIX) && while IFS= read -r f; do d=$$(dirname "$$f"); while [ "$$d" != . ]; do echo "$$d"; d=$$(dirname "$$d"); done; done \
+	    < share/pacwebkit-files | sort -ru | while IFS= read -r d; do rmdir -- "$$d" 2>/dev/null || true; done
 	rm -f $(DESTDIR)$(PREFIX)/share/pacwebkit-files
+	rmdir $(DESTDIR)$(PREFIX)/share 2>/dev/null || true
 
 clean:
 	rm -rf $(BUILD)

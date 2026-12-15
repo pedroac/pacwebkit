@@ -5,7 +5,7 @@
 pkgname=wpewebkit-pac
 pkgver=2.55.1
 pkgrel=1
-pkgdesc='WPE WebKit with pacwebkit patches: less RAM, and video that survives a seek'
+pkgdesc='WPE WebKit with pacwebkit patches: tuned to use less RAM, with bug fixes (video that survives a seek)'
 arch=(x86_64)
 license=(LGPL-2.1-or-later BSD-2-Clause)
 # What wpewebkit depends on; pacweb and other WPE programs then run on this engine without any setting.
