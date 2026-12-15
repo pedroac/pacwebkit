@@ -5,3 +5,7 @@
 /profile/
 /results/
 __pycache__/
+# makepkg output.
+/src/
+/pkg/
+*.pkg.tar.*

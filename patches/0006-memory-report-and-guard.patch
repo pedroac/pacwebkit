@@ -1,5 +1,5 @@
 diff --git a/Source/WebCore/Modules/mediasource/SourceBuffer.cpp b/Source/WebCore/Modules/mediasource/SourceBuffer.cpp
-index 10f2a9061de8..27c9e4069ce8 100644
+index 10f2a90..27c9e40 100644
 --- a/Source/WebCore/Modules/mediasource/SourceBuffer.cpp
 +++ b/Source/WebCore/Modules/mediasource/SourceBuffer.cpp
 @@ -77,6 +77,14 @@
@@ -42,7 +42,7 @@ index 10f2a9061de8..27c9e4069ce8 100644
  
      if (extraMemoryCost <= m_reportedExtraMemoryCost)
 diff --git a/Source/WebCore/page/MemoryRelease.cpp b/Source/WebCore/page/MemoryRelease.cpp
-index 048542aaa8fe..8024f5959730 100644
+index 048542a..8024f59 100644
 --- a/Source/WebCore/page/MemoryRelease.cpp
 +++ b/Source/WebCore/page/MemoryRelease.cpp
 @@ -39,6 +39,13 @@
@@ -222,7 +222,7 @@ index 048542aaa8fe..8024f5959730 100644
 +    WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
 +}
 diff --git a/Source/WebKit/WebProcess/glib/WebProcessGLib.cpp b/Source/WebKit/WebProcess/glib/WebProcessGLib.cpp
-index 917397644b5f..8b078572c99b 100644
+index 9173976..5bc1f99 100644
 --- a/Source/WebKit/WebProcess/glib/WebProcessGLib.cpp
 +++ b/Source/WebKit/WebProcess/glib/WebProcessGLib.cpp
 @@ -51,6 +51,9 @@
@@ -235,7 +235,7 @@ index 917397644b5f..8b078572c99b 100644
  
  #if USE(WPE_RENDERER)
  #include <WebCore/PlatformDisplayLibWPE.h>
-@@ -204,8 +207,68 @@ void WebProcess::initializeVulkanIfNeeded()
+@@ -204,8 +207,69 @@ void WebProcess::initializeVulkanIfNeeded()
  #endif
  }
  
@@ -258,10 +258,11 @@ index 917397644b5f..8b078572c99b 100644
 +
 +static void startPacMemoryChecks()
 +{
-+    // PAC_WEB_KILL_MB: end this process when its memory passes this, before it takes the
-+    // desktop down. A thread, so that a page that keeps the main loop busy does not hold it off.
-+    if (const char* value = g_getenv("PAC_WEB_KILL_MB")) {
-+        if (uint64_t limit = g_ascii_strtoull(value, nullptr, 10)) {
++    // PAC_WEB_KILL_MB (2500 if unset, 0 turns it off): end this process when its memory passes this,
++    // before it takes the desktop down. A thread, so that a page that keeps the main loop busy does not hold it off.
++    {
++        const char* value = g_getenv("PAC_WEB_KILL_MB");
++        if (uint64_t limit = value ? g_ascii_strtoull(value, nullptr, 10) : 2500) {
 +            Thread::create("PacMemoryGuard"_s, [limit] {
 +                while (pacMemoryUse() / MB <= limit)
 +                    WTF::sleep(2_s);

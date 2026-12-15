@@ -1,5 +1,5 @@
 diff --git a/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.cpp b/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.cpp
-index 6f204e82f8f4..204a6198f0aa 100644
+index 6f204e8..d6be118 100644
 --- a/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.cpp
 +++ b/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.cpp
 @@ -3854,7 +3854,10 @@ void MediaPlayerPrivateGStreamer::configureVideoDecoder(GstElement* decoder)
@@ -7,15 +7,15 @@ index 6f204e82f8f4..204a6198f0aa 100644
          // platform. This also helps with processing metrics gathering. When using the default value
          // the decoder introduces artificial processing latency reflecting the maximum number of threads.
 -        g_object_set(decoder, "max-threads", 2, nullptr);
-+        // pacwebkit: PAC_VIDEO_DECODER_THREADS overrides it. With more than one thread, H.264 with
++        // pacwebkit: one thread, or PAC_VIDEO_DECODER_THREADS. With more than one thread, H.264 with
 +        // B-frames often fails to decode after a seek ("thread_get_buffer() failed").
 +        const char* threads = g_getenv("PAC_VIDEO_DECODER_THREADS");
-+        g_object_set(decoder, "max-threads", threads ? static_cast<int>(g_ascii_strtoll(threads, nullptr, 10)) : 2, nullptr);
++        g_object_set(decoder, "max-threads", threads ? static_cast<int>(g_ascii_strtoll(threads, nullptr, 10)) : 1, nullptr);
      } else {
          // WebKitMediaSrc is emitting still-frame events to work around stalls caused by avdec_* decoders.
          // It does so regardless of the decoder we are actually using (see details in the comment there).
 diff --git a/Source/WebCore/platform/graphics/gstreamer/mse/WebKitMediaSourceGStreamer.cpp b/Source/WebCore/platform/graphics/gstreamer/mse/WebKitMediaSourceGStreamer.cpp
-index 49178517b398..0e5fb98b69c3 100644
+index 4917851..d7f3194 100644
 --- a/Source/WebCore/platform/graphics/gstreamer/mse/WebKitMediaSourceGStreamer.cpp
 +++ b/Source/WebCore/platform/graphics/gstreamer/mse/WebKitMediaSourceGStreamer.cpp
 @@ -553,7 +553,10 @@ static void webKitMediaSrcLoop(void* userData)
@@ -23,9 +23,9 @@ index 49178517b398..0e5fb98b69c3 100644
      // Wait to receive an object from the queue (if we didn't get one already) or flush.
      while (true) {
 -        auto timeout = (stream->track->type() == GStreamerTrackType::Video) ? streamingMembers->stillFrameWorkaroundTime : MonotonicTime::infinity();
-+        // pacwebkit: PAC_VIDEO_DRAIN=0 never sends the still-frame event below. Draining loses the
++        // pacwebkit: the still-frame event below is only sent with PAC_VIDEO_DRAIN=1. Draining loses the
 +        // frames the next ones are built from: grey blocks when data arrives late.
-+        static const bool shouldDrain = !!g_strcmp0(g_getenv("PAC_VIDEO_DRAIN"), "0");
++        static const bool shouldDrain = !g_strcmp0(g_getenv("PAC_VIDEO_DRAIN"), "1");
 +        auto timeout = (shouldDrain && stream->track->type() == GStreamerTrackType::Video) ? streamingMembers->stillFrameWorkaroundTime : MonotonicTime::infinity();
  
          streamingMembers->queueChangedOrFlushedCondition.waitUntil(streamingMembers.mutex(), timeout, [&]() {

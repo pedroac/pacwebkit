@@ -18,20 +18,28 @@ git submodule update --init --depth 1   # fetch WebKit (large)
 
 ## Install
 
+The engine replaces the system's WPE WebKit: it is installed as WebKit is, with the same
+file names, and every program that uses WPE (pacweb first) runs on it. Nothing has to be
+set or started in a special way; the changes are the engine's own defaults (see Settings).
+
+On Arch, as a package that takes the place of `wpewebkit` (pacman keeps track of it):
+
 ```sh
-make                 # the engine, for /usr/local
-sudo make install    # adds the engine and the command: pacwebkit
-sudo make uninstall
+git submodule update --init --depth 1
+makepkg -si          # builds the engine (about 50 minutes) and installs wpewebkit-pac, replacing wpewebkit
 ```
 
-`PREFIX`, `BINDIR`, `ENGINEDIR` (default `$PREFIX/lib/pacwebkit`), `DESTDIR`, `STAGE` and `JOBS` can be
-set. The engine gets its own folder, so the system's
-WebKit is left alone. Its install path is compiled in, so `make` has its own build folder
-(`build/make-4-games`, another 5 GB and a full build the first time). For `~/.local`:
-`make PREFIX=$HOME/.local && make install PREFIX=$HOME/.local`.
+Anywhere else, `make` and `sudo make install` do the same into a prefix:
 
-`pacwebkit` runs the pacweb that is installed (`PACWEB_BIN` names another) on this engine, so pacweb has to be installed, and its own
-limits apply: `PAC_LIMIT` below is only for `pacweb.sh`, which builds pacweb with it. pacweb runs only once per session: close an already open pacweb before starting `pacwebkit`.
+```sh
+make PREFIX=/usr/local    # the engine only (the prefix is compiled into it)
+sudo make install PREFIX=/usr/local
+sudo make uninstall PREFIX=/usr/local
+```
+
+`PREFIX` (default `/usr/local`; then `ldconfig` must look in `/usr/local/lib`), `DESTDIR`, `STAGE` and `JOBS`
+can be set. A build has its own folder for each prefix (`build/make-4-games-usr-local`, another 5 GB and a full build the first time). Programs
+built against the old WebKit keep working: the library keeps its name. A running browser has to be restarted.
 
 ## Development
 
@@ -53,8 +61,8 @@ that folder untouched. pacweb runs once: close it completely before changing a s
 
 ## Settings
 
-Environment variables, with the defaults the scripts set (most are in `settings.sh`). Figures are from one machine
-(NVIDIA, zram swap) and are approximate.
+Environment variables. The defaults below are the engine's own (set in its code), except where a script is named; an
+environment variable changes them. Figures are from one machine (NVIDIA, zram swap) and are approximate.
 
 | Variable | Default | What it does |
 |---|---|---|
@@ -65,8 +73,8 @@ Environment variables, with the defaults the scripts set (most are in `settings.
 | `PAC_RELEASE_VIDEO_AFTER` | 3 | Seconds out of view after which a streamed video gives up its player. About 15 MB each; roughly 0.5 GB on a long Facebook scroll. 0 turns it off. |
 | `PAC_VIDEO_DECODER_THREADS` | 1 | With 2 (WebKit's value), H.264 video often broke after a seek. |
 | `PAC_VIDEO_DRAIN` | 0 | 1 restores WebKit's emptying of the decoder when data runs short, which showed as grey blocks. |
-| `WEBKIT_GST_DISABLE_GL_SINK` | 1 | H.264 frames were corrupted with GStreamer's GL sink here. |
-| `__EGL_VENDOR_LIBRARY_FILENAMES` | NVIDIA's | Keeps Mesa and LLVM out: about 13 MB per web process. Set only on NVIDIA. |
+| `WEBKIT_GST_DISABLE_GL_SINK` | 1 | H.264 frames were corrupted with GStreamer's GL sink here. pacweb sets it on NVIDIA; `settings.sh` for the scripts. |
+| `__EGL_VENDOR_LIBRARY_FILENAMES` | NVIDIA's | Keeps Mesa and LLVM out: about 13 MB per web process. Set only on NVIDIA, by pacweb and by `settings.sh`. |
 | `PAC_CACHE_MODEL` | document-browser | `run.sh` only: cache less in memory, keep the disk cache. |
 | `PAC_MEMORY_REPORT` | off | Seconds between lines on stderr counting what each web process holds. |
 | `PAC_JS_CLEANUP` | off | Seconds between forced JavaScript cleanups. A measurement tool: on Facebook it gained 0-80 MB and froze the page for 0.1-0.2 s. |

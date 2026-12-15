@@ -1,46 +1,39 @@
-# Builds the engine and installs it, with the command "pacwebkit" that runs the installed pacweb on it.
+# Builds the engine and installs it as WebKit is installed: into PREFIX, with the same file names, so that it replaces
+# the WPE WebKit of the system (a package is the way for that: see PKGBUILD).
 #   make && sudo make install
 # For work on the engine, build.sh, pacweb.sh and run.sh need no installation.
 
 STAGE ?= 4-games
 PREFIX ?= /usr/local
-BINDIR ?= $(PREFIX)/bin
-# The engine keeps to its own folder, out of the way of the system's WebKit. This path is
-# compiled into it: changing it builds nearly everything again.
-ENGINEDIR ?= $(PREFIX)/lib/pacwebkit
-BUILD ?= $(CURDIR)/build/make-$(STAGE)
+# The prefix is compiled into the engine (where it finds its web process): changing it builds nearly everything again.
+# One build folder for each prefix: the prefix is cached in it, and an old one left paths of the first prefix in the engine.
+BUILD ?= $(CURDIR)/build/make-$(STAGE)$(subst /,-,$(PREFIX))
 JOBS ?= 4
 
 # make builds into here, as it would be installed; make install only copies.
 staging = $(BUILD)/staging
-staged = $(staging)$(ENGINEDIR)
-target = $(DESTDIR)$(ENGINEDIR)
+staged = $(staging)$(PREFIX)
 
 all: engine
 
 engine:
-	BUILD_DIR=$(BUILD) ENGINE_PREFIX=$(ENGINEDIR) NO_INSTALL=1 JOBS=$(JOBS) $(CURDIR)/build.sh $(STAGE)
+	BUILD_DIR=$(BUILD) ENGINE_PREFIX=$(PREFIX) NO_INSTALL=1 JOBS=$(JOBS) $(CURDIR)/build.sh $(STAGE)
 	rm -rf $(staging)
 	DESTDIR=$(staging) CMAKE_INSTALL_ALWAYS=1 cmake --install $(BUILD) --strip >/dev/null
 
 # Writes nothing in the build folder, so running it as root leaves no root-owned files there.
 # --remove-destination: a browser that is open keeps the files it has.
-# Only the engine and the command: the pacweb it runs is the one that is installed already.
 install:
 	@[ -d $(staged)/lib ] || { echo "Nothing built yet: run make first" >&2; exit 1; }
-	mkdir -p $(target) $(DESTDIR)$(BINDIR)
-	cp -a --no-preserve=ownership --remove-destination $(staged)/. $(target)/
-	install -m644 settings.sh $(target)/settings.sh
-	sed 's|@ENGINEDIR@|$(ENGINEDIR)|' pacwebkit.in > $(DESTDIR)$(BINDIR)/pacwebkit
-	chmod 755 $(DESTDIR)$(BINDIR)/pacwebkit
-	{ cd $(staged) && find . ! -type d; printf './settings.sh\n'; } > $(target)/installed-files
+	mkdir -p $(DESTDIR)$(PREFIX)
+	cp -a --no-preserve=ownership --remove-destination $(staged)/. $(DESTDIR)$(PREFIX)/
+	cd $(staged) && find . ! -type d | sed 's|^\./||' > $(DESTDIR)$(PREFIX)/share/pacwebkit-files
 
-# Removes what install listed, and the folders that leaves empty.
+# Removes what install listed.
 uninstall:
-	@[ -f $(target)/installed-files ] || { echo "Not installed in $(target)" >&2; exit 1; }
-	cd $(target) && while IFS= read -r f; do rm -f -- "$$f"; done < installed-files
-	rm -f $(target)/installed-files $(DESTDIR)$(BINDIR)/pacwebkit
-	find $(target) -depth -type d -empty -delete
+	@[ -f $(DESTDIR)$(PREFIX)/share/pacwebkit-files ] || { echo "Not installed in $(PREFIX)" >&2; exit 1; }
+	cd $(DESTDIR)$(PREFIX) && while IFS= read -r f; do rm -f -- "$$f"; done < share/pacwebkit-files
+	rm -f $(DESTDIR)$(PREFIX)/share/pacwebkit-files
 
 clean:
 	rm -rf $(BUILD)

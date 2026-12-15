@@ -1,16 +1,17 @@
 diff --git a/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp b/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp
-index 712700e62faf..47edca9ccd8f 100644
+index 712700e..48c8261 100644
 --- a/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp
 +++ b/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp
-@@ -76,6 +76,23 @@ static int connectionOptions()
+@@ -76,6 +76,24 @@ static int connectionOptions()
      return IPC::PlatformConnectionOptions::SetCloexecOnClient | IPC::PlatformConnectionOptions::SetCloexecOnServer;
  }
  
-+// True when fewer than PAC_JIT_MIN_AVAILABLE megabytes are available. Unset or 0: never.
++// True when fewer than PAC_JIT_MIN_AVAILABLE megabytes are available (1500 if unset). 0: never.
 +static bool isMemoryShortForJIT()
 +{
 +    const char* minimum = g_getenv("PAC_JIT_MIN_AVAILABLE");
-+    if (!minimum)
++    uint64_t minimumMegabytes = minimum ? g_ascii_strtoull(minimum, nullptr, 10) : 1500;
++    if (!minimumMegabytes)
 +        return false;
 +
 +    GUniqueOutPtr<char> meminfo;
@@ -19,14 +20,14 @@ index 712700e62faf..47edca9ccd8f 100644
 +
 +    WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
 +    const char* line = strstr(meminfo.get(), "MemAvailable:");
-+    return line && g_ascii_strtoull(line + strlen("MemAvailable:"), nullptr, 10) / 1024 < g_ascii_strtoull(minimum, nullptr, 10);
++    return line && g_ascii_strtoull(line + strlen("MemAvailable:"), nullptr, 10) / 1024 < minimumMegabytes;
 +    WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
 +}
 +
  void ProcessLauncher::launchProcess()
  {
  #if ENABLE(BUBBLEWRAP_SANDBOX)
-@@ -207,6 +224,12 @@ void ProcessLauncher::launchProcess()
+@@ -207,6 +225,12 @@ void ProcessLauncher::launchProcess()
      //
      // Please keep this comment in sync with the duplicate comment in XDGDBusProxy::launch.
      GRefPtr<GSubprocessLauncher> launcher = adoptGRef(g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_INHERIT_FDS));

@@ -1,5 +1,5 @@
 diff --git a/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.h b/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.h
-index 289315c6c4da..008cf4c1c2e6 100644
+index 289315c..008cf4c 100644
 --- a/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.h
 +++ b/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.h
 @@ -144,7 +144,7 @@ public:
@@ -40,7 +40,7 @@ index 289315c6c4da..008cf4c1c2e6 100644
      // If m_videoSink is changed, change also the videoSink reference in m_videoSinkStatsDataMutex.
      // This is important to prevent access to a stale or cleared m_videoSink from a non-main thread
 diff --git a/Source/WebCore/platform/graphics/gstreamer/mse/MediaPlayerPrivateGStreamerMSE.cpp b/Source/WebCore/platform/graphics/gstreamer/mse/MediaPlayerPrivateGStreamerMSE.cpp
-index a58c86579452..beee9b3d28ce 100644
+index a58c865..ca9cb85 100644
 --- a/Source/WebCore/platform/graphics/gstreamer/mse/MediaPlayerPrivateGStreamerMSE.cpp
 +++ b/Source/WebCore/platform/graphics/gstreamer/mse/MediaPlayerPrivateGStreamerMSE.cpp
 @@ -68,6 +68,9 @@ static ASCIILiteral dumpReadyState(WebCore::MediaPlayer::ReadyState readyState)
@@ -72,7 +72,7 @@ index a58c86579452..beee9b3d28ce 100644
 +{
 +    static const double seconds = [] {
 +        const char* value = g_getenv("PAC_RELEASE_VIDEO_AFTER");
-+        return value ? g_ascii_strtod(value, nullptr) : 0;
++        return value ? g_ascii_strtod(value, nullptr) : 3; // 0 turns it off
 +    }();
 +    return Seconds(seconds);
 +}
@@ -208,7 +208,7 @@ index a58c86579452..beee9b3d28ce 100644
  
  void MediaPlayerPrivateGStreamerMSE::getSupportedTypes(HashSet<String>& types)
 diff --git a/Source/WebCore/platform/graphics/gstreamer/mse/MediaPlayerPrivateGStreamerMSE.h b/Source/WebCore/platform/graphics/gstreamer/mse/MediaPlayerPrivateGStreamerMSE.h
-index 9471fcec49e8..b3f8eecffcba 100644
+index 9471fce..b3f8eec 100644
 --- a/Source/WebCore/platform/graphics/gstreamer/mse/MediaPlayerPrivateGStreamerMSE.h
 +++ b/Source/WebCore/platform/graphics/gstreamer/mse/MediaPlayerPrivateGStreamerMSE.h
 @@ -56,6 +56,9 @@ public:

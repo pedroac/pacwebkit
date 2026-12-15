@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8">
+<pre id="out">working</pre><div id="feed"></div>
+<script>
+// A feed with a large live set (JS objects and DOM) plus constant garbage, like a long social page.
+const feed = document.getElementById("feed"), live = [], detached = [];
+const q = new URLSearchParams(location.search), keep = +(q.get("detached") ?? 20000), releaseAt = +(q.get("release") ?? 0);
+let round = 0;
+(function step() {
+  for (let i = 0; i < 400; i++) {
+    const item = document.createElement("div");
+    item.textContent = "post " + round + "." + i + " " + "lorem ipsum ".repeat(1 + i % 30);
+    feed.append(item);
+    // live data kept for the whole run: grows to roughly 200+ MB
+    live.push({ id: round * 1000 + i, text: item.textContent, tags: Array.from({ length: 20 }, (_, k) => "t" + k + i), meta: { a: [i, i + 1, i + 2], b: { c: "x".repeat(40) } } });
+    // garbage
+    for (let g = 0; g < 60; g++) JSON.parse(JSON.stringify({ g, s: "y".repeat(50), a: [g, g] }));
+  }
+  // like a feed trimming old posts while scripts still hold some of them: detached nodes
+  while (feed.children.length > 2000) { const old = feed.firstChild; old.remove(); if (detached.length < keep && round % 3 === 0) detached.push(old); }
+  if (releaseAt && round === releaseAt) detached.length = 0;
+  scrollTo(0, document.body.scrollHeight);
+  if (++round < 400) setTimeout(step, 5);
+  else document.getElementById("out").textContent = "done";
+})();
+</script>
