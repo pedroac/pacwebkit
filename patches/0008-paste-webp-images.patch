@@ -1,0 +1,22 @@
+diff --git a/Source/WebCore/platform/glib/PasteboardGLib.cpp b/Source/WebCore/platform/glib/PasteboardGLib.cpp
+index faae044a6113..b592d6c4da03 100644
+--- a/Source/WebCore/platform/glib/PasteboardGLib.cpp
++++ b/Source/WebCore/platform/glib/PasteboardGLib.cpp
+@@ -261,7 +261,7 @@ void Pasteboard::setDragImage(DragImage&&, const IntPoint&)
+ }
+ #endif
+ 
+-static constexpr std::array<ASCIILiteral, 6> imageTypes = { "image/png"_s, "image/jpeg"_s, "image/gif"_s, "image/bmp"_s, "image/vnd.microsoft.icon"_s, "image/x-icon"_s };
++static constexpr std::array<ASCIILiteral, 7> imageTypes = { "image/png"_s, "image/jpeg"_s, "image/webp"_s, "image/gif"_s, "image/bmp"_s, "image/vnd.microsoft.icon"_s, "image/x-icon"_s };
+ 
+ static ASCIILiteral imageTypeToFakeFilename(const ASCIILiteral& type)
+ {
+@@ -269,6 +269,8 @@ static ASCIILiteral imageTypeToFakeFilename(const ASCIILiteral& type)
+         return "image.png"_s;
+     if (type == "image/jpeg"_s)
+         return "image.jpeg"_s;
++    if (type == "image/webp"_s)
++        return "image.webp"_s;
+     if (type == "image/gif"_s)
+         return "image.gif"_s;
+     if (type == "image/bmp"_s)

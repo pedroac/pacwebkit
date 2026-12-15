@@ -4,7 +4,7 @@
 # The engine is built from the checkout (webkit/ with patches/ applied), not downloaded.
 pkgname=wpewebkit-pac
 pkgver=2.55.1
-pkgrel=1
+pkgrel=2
 pkgdesc='WPE WebKit with pacwebkit patches: tuned to use less RAM, with bug fixes (video that survives a seek)'
 arch=(x86_64)
 license=(LGPL-2.1-or-later BSD-2-Clause)
